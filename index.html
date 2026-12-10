@@ -1,0 +1,872 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Puzzle Cards — Type-Safety Audit and Refactor Plan</title>
+<style>
+  :root {
+    --bg: #0c1220;
+    --bg-elev: #131c31;
+    --bg-card: #18233d;
+    --bg-code: #0a0f1c;
+    --text: #eef2fa;
+    --text-muted: #a6b5d1;
+    --border: #2a395c;
+    --accent: #f0b84c;
+    --accent-soft: rgba(240, 184, 76, 0.14);
+    --ok: #4fd1a5;
+    --ok-soft: rgba(79, 209, 165, 0.14);
+    --warn: #f6ad55;
+    --warn-soft: rgba(246, 173, 85, 0.16);
+    --risk: #fc8181;
+    --risk-soft: rgba(252, 129, 129, 0.15);
+    --info: #7bb8ff;
+    --info-soft: rgba(123, 184, 255, 0.15);
+    --shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+    --radius: 14px;
+    --radius-sm: 8px;
+    --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    --font-serif: Georgia, "Times New Roman", serif;
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }
+
+  @media (prefers-color-scheme: light) {
+    :root:not([data-mode="dark"]) {
+      --bg: #f6f7fb;
+      --bg-elev: #ffffff;
+      --bg-card: #ffffff;
+      --bg-code: #eef1f7;
+      --text: #152038;
+      --text-muted: #4b5b7a;
+      --border: #d5deee;
+      --accent: #a66900;
+      --accent-soft: rgba(166, 105, 0, 0.11);
+      --ok: #0e7a56;
+      --ok-soft: rgba(14, 122, 86, 0.11);
+      --warn: #a35200;
+      --warn-soft: rgba(163, 82, 0, 0.11);
+      --risk: #b82424;
+      --risk-soft: rgba(184, 36, 36, 0.10);
+      --info: #1b5ec7;
+      --info-soft: rgba(27, 94, 199, 0.10);
+      --shadow: 0 8px 24px rgba(18, 32, 64, 0.08);
+    }
+  }
+
+  :root[data-mode="light"] {
+    --bg: #f6f7fb;
+    --bg-elev: #ffffff;
+    --bg-card: #ffffff;
+    --bg-code: #eef1f7;
+    --text: #152038;
+    --text-muted: #4b5b7a;
+    --border: #d5deee;
+    --accent: #a66900;
+    --accent-soft: rgba(166, 105, 0, 0.11);
+    --ok: #0e7a56;
+    --ok-soft: rgba(14, 122, 86, 0.11);
+    --warn: #a35200;
+    --warn-soft: rgba(163, 82, 0, 0.11);
+    --risk: #b82424;
+    --risk-soft: rgba(184, 36, 36, 0.10);
+    --info: #1b5ec7;
+    --info-soft: rgba(27, 94, 199, 0.10);
+    --shadow: 0 8px 24px rgba(18, 32, 64, 0.08);
+  }
+
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .wrap {
+    max-width: 1120px;
+    margin: 0 auto;
+    padding: 24px 18px 72px;
+  }
+
+  header.hero {
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px 24px;
+    box-shadow: var(--shadow);
+    position: relative;
+  }
+
+  .hero-top {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 14px;
+  }
+
+  .kicker {
+    display: inline-block;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--accent);
+    background: var(--accent-soft);
+    padding: 4px 10px;
+    border-radius: 999px;
+  }
+
+  .mode-btn {
+    border: 1px solid var(--border);
+    background: var(--bg-card);
+    color: var(--text);
+    padding: 6px 12px;
+    border-radius: 999px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .mode-btn:hover { border-color: var(--accent); }
+
+  h1 {
+    margin: 0 0 10px;
+    font-family: var(--font-serif);
+    font-size: clamp(26px, 4vw, 38px);
+    line-height: 1.18;
+  }
+
+  .lead {
+    margin: 0;
+    color: var(--text-muted);
+    max-width: 72ch;
+    font-size: 16px;
+  }
+
+  nav.toc {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 18px;
+  }
+  nav.toc a {
+    color: var(--text);
+    text-decoration: none;
+    font-size: 13px;
+    font-weight: 600;
+    padding: 6px 12px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--bg-card);
+  }
+  nav.toc a:hover { border-color: var(--accent); color: var(--accent); }
+
+  .stats {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    gap: 12px;
+    margin: 22px 0 0;
+  }
+  .stat {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 14px;
+  }
+  .stat-val {
+    font-size: 24px;
+    font-weight: 800;
+    line-height: 1.1;
+    color: var(--accent);
+    font-variant-numeric: tabular-nums;
+  }
+  .stat-lbl {
+    margin-top: 4px;
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+
+  section {
+    margin-top: 34px;
+  }
+  h2 {
+    font-family: var(--font-serif);
+    font-size: clamp(21px, 3vw, 27px);
+    margin: 0 0 8px;
+  }
+  .sec-intro {
+    margin: 0 0 16px;
+    color: var(--text-muted);
+    max-width: 74ch;
+  }
+
+  .diagram-card {
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px;
+    box-shadow: var(--shadow);
+    overflow-x: auto;
+  }
+  .diagram-card svg {
+    display: block;
+    width: 100%;
+    height: auto;
+    min-width: 680px;
+  }
+  .diagram-caption {
+    margin: 10px 4px 0;
+    font-size: 13px;
+    color: var(--text-muted);
+  }
+
+  .grid-2 {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 14px;
+  }
+  .card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 18px;
+    box-shadow: var(--shadow);
+  }
+  .card h3 {
+    margin: 0 0 8px;
+    font-size: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .card p { margin: 0 0 10px; font-size: 14px; color: var(--text-muted); }
+  .card p:last-child { margin-bottom: 0; }
+
+  .badge {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    padding: 3px 8px;
+    border-radius: 999px;
+  }
+  .b-high { background: var(--risk-soft); color: var(--risk); }
+  .b-med { background: var(--warn-soft); color: var(--warn); }
+  .b-ok { background: var(--ok-soft); color: var(--ok); }
+  .b-info { background: var(--info-soft); color: var(--info); }
+
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.88em;
+    background: var(--bg-code);
+    padding: 2px 6px;
+    border-radius: 5px;
+    border: 1px solid var(--border);
+  }
+
+  .table-wrap {
+    overflow-x: auto;
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 14px;
+    min-width: 640px;
+  }
+  th, td {
+    text-align: left;
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--text-muted);
+    background: var(--bg-card);
+  }
+  tr:last-child td { border-bottom: none; }
+  tr.rec td { background: var(--ok-soft); }
+
+  .phase-list {
+    display: grid;
+    gap: 12px;
+  }
+  details.phase {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 14px 18px;
+    box-shadow: var(--shadow);
+  }
+  details.phase summary {
+    cursor: pointer;
+    font-weight: 700;
+    font-size: 15px;
+    list-style: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  details.phase summary::-webkit-details-marker { display: none; }
+  .phase-meta {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-muted);
+  }
+  .phase-body {
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
+    font-size: 14px;
+  }
+  .phase-body ul, .phase-body ol {
+    margin: 6px 0 0;
+    padding-left: 20px;
+  }
+  .phase-body li { margin-bottom: 6px; }
+
+  .decision-box {
+    background: var(--accent-soft);
+    border: 1px solid var(--accent);
+    border-radius: var(--radius);
+    padding: 18px 20px;
+  }
+  .decision-box h3 { margin: 0 0 10px; font-size: 17px; color: var(--accent); }
+  .decision-box ol { margin: 0; padding-left: 20px; font-size: 14px; }
+  .decision-box li { margin-bottom: 8px; }
+
+  @media (max-width: 640px) {
+    .wrap { padding: 14px 12px 48px; }
+    header.hero { padding: 20px 16px; }
+    .diagram-card { padding: 10px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="hero-top">
+      <span class="kicker">Codebase Audit · Type Safety Plan</span>
+      <button type="button" class="mode-btn" id="modeBtn" aria-label="Switch light or dark mode">Switch theme</button>
+    </div>
+    <h1>Turn Puzzle Cards into a Type-Safe Application</h1>
+    <p class="lead">This plan removes whole classes of runtime bugs at build time. It keeps zero runtime dependencies, classic offline scripts, and fast pull request gates.</p>
+
+    <nav class="toc" aria-label="Sections">
+      <a href="#risk-map">1. Risk Map</a>
+      <a href="#categories">2. Seven Error Classes</a>
+      <a href="#options">3. Strategy Options</a>
+      <a href="#target">4. Target Architecture</a>
+      <a href="#roadmap">5. Six-Phase Plan</a>
+      <a href="#decisions">6. Owner Decisions</a>
+    </nav>
+
+    <div class="stats" aria-label="Audit metrics">
+      <div class="stat">
+        <div class="stat-val">103</div>
+        <div class="stat-lbl">Core engine files (10,340 lines)</div>
+      </div>
+      <div class="stat">
+        <div class="stat-val">1,068</div>
+        <div class="stat-lbl">Total JS/MJS files (61,731 lines)</div>
+      </div>
+      <div class="stat">
+        <div class="stat-val">206</div>
+        <div class="stat-lbl">Client <code>querySelector</code> calls</div>
+      </div>
+      <div class="stat">
+        <div class="stat-val">199</div>
+        <div class="stat-lbl">Shared <code>data-*</code> DOM hooks</div>
+      </div>
+      <div class="stat">
+        <div class="stat-val">17</div>
+        <div class="stat-lbl">Registered storage keys</div>
+      </div>
+      <div class="stat">
+        <div class="stat-val">0</div>
+        <div class="stat-lbl">Runtime dependencies kept</div>
+      </div>
+    </div>
+  </header>
+
+  <!-- SECTION 1: RISK MAP -->
+  <section id="risk-map">
+    <h2>1. Where Type Errors Happen Today</h2>
+    <p class="sec-intro">The static build validates content rules, but JavaScript leaves seven data boundaries unchecked between files.</p>
+    <div class="diagram-card">
+      <svg viewBox="0 0 980 340" role="img" aria-label="Current codebase architecture and seven untyped boundaries">
+        <defs>
+          <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M1 1 L9 5 L1 9 z" fill="var(--text-muted)"/>
+          </marker>
+          <marker id="arrRisk" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M1 1 L9 5 L1 9 z" fill="var(--risk)"/>
+          </marker>
+        </defs>
+
+        <!-- Layer 1: Content -->
+        <rect x="16" y="24" width="175" height="284" rx="12" fill="var(--bg-card)" stroke="var(--border)" stroke-width="1.5"/>
+        <text x="103" y="50" text-anchor="middle" fill="var(--text)" font-size="14" font-weight="700">Content &amp; Data</text>
+        <text x="103" y="70" text-anchor="middle" fill="var(--text-muted)" font-size="11">163 card files · 22k lines</text>
+        <rect x="28" y="88" width="151" height="44" rx="7" fill="var(--bg-code)" stroke="var(--border)"/>
+        <text x="103" y="107" text-anchor="middle" fill="var(--text)" font-size="12" font-weight="600">src/cards/*.mjs</text>
+        <text x="103" y="123" text-anchor="middle" fill="var(--text-muted)" font-size="10">problems, choices, deep</text>
+
+        <rect x="28" y="142" width="151" height="44" rx="7" fill="var(--bg-code)" stroke="var(--border)"/>
+        <text x="103" y="161" text-anchor="middle" fill="var(--text)" font-size="12" font-weight="600">src/topic-problems/</text>
+        <text x="103" y="177" text-anchor="middle" fill="var(--text-muted)" font-size="10">8,295 JSON · 573 checks</text>
+
+        <rect x="28" y="196" width="151" height="44" rx="7" fill="var(--bg-code)" stroke="var(--border)"/>
+        <text x="103" y="215" text-anchor="middle" fill="var(--text)" font-size="12" font-weight="600">src/explainers/data/</text>
+        <text x="103" y="231" text-anchor="middle" fill="var(--text-muted)" font-size="10">6,252 JSON specs</text>
+
+        <rect x="28" y="250" width="151" height="44" rx="7" fill="var(--warn-soft)" stroke="var(--warn)"/>
+        <text x="103" y="269" text-anchor="middle" fill="var(--warn)" font-size="11" font-weight="700">RISK 5 &amp; 6</text>
+        <text x="103" y="284" text-anchor="middle" fill="var(--text)" font-size="10">Untyped records &amp; tuples</text>
+
+        <!-- Layer 2: Build & Render -->
+        <rect x="235" y="24" width="200" height="284" rx="12" fill="var(--bg-card)" stroke="var(--border)" stroke-width="1.5"/>
+        <text x="335" y="50" text-anchor="middle" fill="var(--text)" font-size="14" font-weight="700">Build &amp; Render</text>
+        <text x="335" y="70" text-anchor="middle" fill="var(--text-muted)" font-size="11">31 files · 2,946 lines</text>
+
+        <rect x="249" y="88" width="172" height="44" rx="7" fill="var(--bg-code)" stroke="var(--border)"/>
+        <text x="335" y="107" text-anchor="middle" fill="var(--text)" font-size="12" font-weight="600">src/build/site.mjs</text>
+        <text x="335" y="123" text-anchor="middle" fill="var(--text-muted)" font-size="10">assets.mjs · offline.mjs</text>
+
+        <rect x="249" y="142" width="172" height="44" rx="7" fill="var(--bg-code)" stroke="var(--border)"/>
+        <text x="335" y="161" text-anchor="middle" fill="var(--text)" font-size="12" font-weight="600">src/render/*.mjs</text>
+        <text x="335" y="177" text-anchor="middle" fill="var(--text-muted)" font-size="10">20 HTML page renderers</text>
+
+        <rect x="249" y="196" width="172" height="44" rx="7" fill="var(--risk-soft)" stroke="var(--risk)"/>
+        <text x="335" y="215" text-anchor="middle" fill="var(--risk)" font-size="11" font-weight="700">RISK 4: Raw Strings</text>
+        <text x="335" y="231" text-anchor="middle" fill="var(--text)" font-size="10">HTML vs plain text vs URL</text>
+
+        <rect x="249" y="250" width="172" height="44" rx="7" fill="var(--risk-soft)" stroke="var(--risk)"/>
+        <text x="335" y="269" text-anchor="middle" fill="var(--risk)" font-size="11" font-weight="700">RISK 2: 261 data-* hooks</text>
+        <text x="335" y="284" text-anchor="middle" fill="var(--text)" font-size="10">No contract with client</text>
+
+        <!-- Layer 3: Client Bundle -->
+        <rect x="479" y="24" width="225" height="284" rx="12" fill="var(--bg-card)" stroke="var(--border)" stroke-width="1.5"/>
+        <text x="591" y="50" text-anchor="middle" fill="var(--text)" font-size="14" font-weight="700">Client Bundle &amp; Runtime</text>
+        <text x="591" y="70" text-anchor="middle" fill="var(--text-muted)" font-size="11">45 files · 4,776 lines</text>
+
+        <rect x="493" y="88" width="197" height="48" rx="7" fill="var(--risk-soft)" stroke="var(--risk)"/>
+        <text x="591" y="108" text-anchor="middle" fill="var(--risk)" font-size="11" font-weight="700">RISK 1: Implicit Globals</text>
+        <text x="591" y="124" text-anchor="middle" fill="var(--text)" font-size="10">24 files joined into 1 IIFE</text>
+
+        <rect x="493" y="146" width="197" height="48" rx="7" fill="var(--risk-soft)" stroke="var(--risk)"/>
+        <text x="591" y="166" text-anchor="middle" fill="var(--risk)" font-size="11" font-weight="700">RISK 2: Unchecked DOM</text>
+        <text x="591" y="182" text-anchor="middle" fill="var(--text)" font-size="10">206 querySelector · no null check</text>
+
+        <rect x="493" y="204" width="197" height="44" rx="7" fill="var(--warn-soft)" stroke="var(--warn)"/>
+        <text x="591" y="223" text-anchor="middle" fill="var(--warn)" font-size="11" font-weight="700">RISK 7: Explainer Globals</text>
+        <text x="591" y="238" text-anchor="middle" fill="var(--text)" font-size="10">Kit / Explain / 16 families</text>
+
+        <rect x="493" y="256" width="197" height="40" rx="7" fill="var(--bg-code)" stroke="var(--border)"/>
+        <text x="591" y="280" text-anchor="middle" fill="var(--text-muted)" font-size="10">main.js catches &amp; hides init errors</text>
+
+        <!-- Layer 4: Browser State & Worker -->
+        <rect x="748" y="24" width="216" height="284" rx="12" fill="var(--bg-card)" stroke="var(--border)" stroke-width="1.5"/>
+        <text x="856" y="50" text-anchor="middle" fill="var(--text)" font-size="14" font-weight="700">Browser State &amp; SW</text>
+        <text x="856" y="70" text-anchor="middle" fill="var(--text-muted)" font-size="11">Storage + Service Worker</text>
+
+        <rect x="762" y="92" width="188" height="60" rx="7" fill="var(--risk-soft)" stroke="var(--risk)"/>
+        <text x="856" y="113" text-anchor="middle" fill="var(--risk)" font-size="11" font-weight="700">RISK 3: Storage Keys</text>
+        <text x="856" y="130" text-anchor="middle" fill="var(--text)" font-size="10">17 missing-pieces:* keys</text>
+        <text x="856" y="144" text-anchor="middle" fill="var(--text-muted)" font-size="10">Untyped JSON read/write</text>
+
+        <rect x="762" y="168" width="188" height="64" rx="7" fill="var(--warn-soft)" stroke="var(--warn)"/>
+        <text x="856" y="189" text-anchor="middle" fill="var(--warn)" font-size="11" font-weight="700">RISK 3: SW Messages</text>
+        <text x="856" y="206" text-anchor="middle" fill="var(--text)" font-size="10">src/worker.js postMessage</text>
+        <text x="856" y="220" text-anchor="middle" fill="var(--text-muted)" font-size="10">ADD_DECK / progress / error</text>
+
+        <rect x="762" y="246" width="188" height="48" rx="7" fill="var(--ok-soft)" stroke="var(--ok)"/>
+        <text x="856" y="266" text-anchor="middle" fill="var(--ok)" font-size="11" font-weight="700">Hard Invariant</text>
+        <text x="856" y="282" text-anchor="middle" fill="var(--text)" font-size="10">Works offline &amp; from file://</text>
+
+        <!-- Arrows -->
+        <line x1="191" y1="150" x2="233" y2="150" stroke="var(--text-muted)" stroke-width="2" marker-end="url(#arr)"/>
+        <line x1="435" y1="150" x2="477" y2="150" stroke="var(--risk)" stroke-width="2" stroke-dasharray="5 3" marker-end="url(#arrRisk)"/>
+        <line x1="704" y1="150" x2="746" y2="150" stroke="var(--risk)" stroke-width="2" stroke-dasharray="5 3" marker-end="url(#arrRisk)"/>
+      </svg>
+      <p class="diagram-caption">Dashed red arrows mark unchecked runtime boundaries between build output, client scripts, and browser storage.</p>
+    </div>
+  </section>
+
+  <!-- SECTION 2: SEVEN ERROR CATEGORIES -->
+  <section id="categories">
+    <h2>2. Seven Error Classes to Remove</h2>
+    <p class="sec-intro">Each error class maps to concrete files in this repository and a static type mechanism that stops it.</p>
+    <div class="grid-2">
+      <div class="card">
+        <h3>1. Implicit Client Globals <span class="badge b-high">High Risk</span></h3>
+        <p><code>src/build/assets.mjs</code> joins 23 files from <code>src/client/</code> into one IIFE. ESLint skips <code>src/client/**</code> and checks only the built bundle.</p>
+        <p><strong>Fix:</strong> Declare shared helpers and injected <code>pageData</code> in <code>src/types/client-env.d.ts</code> and typecheck <code>src/client/</code> directly.</p>
+      </div>
+
+      <div class="card">
+        <h3>2. Unchecked DOM &amp; Hook Drift <span class="badge b-high">High Risk</span></h3>
+        <p>Client code runs 206 <code>querySelector</code> calls and 57 <code>getAttribute</code> calls. Most dereference elements without null checks across 199 shared <code>data-*</code> hooks.</p>
+        <p><strong>Fix:</strong> Add typed <code>qsRequired</code> / <code>qsOptional</code> helpers and one shared <code>data-*</code> hook registry checked at build time.</p>
+      </div>
+
+      <div class="card">
+        <h3>3. Storage &amp; Worker Protocol Drift <span class="badge b-high">High Risk</span></h3>
+        <p><code>src/client/progress.js</code> parses 17 <code>missing-pieces:*</code> keys with untyped objects. <code>src/worker.js</code> exchanges untyped <code>postMessage</code> payloads.</p>
+        <p><strong>Fix:</strong> Define a typed key-to-schema map in <code>storage.d.ts</code> and discriminated unions for all Service Worker messages.</p>
+      </div>
+
+      <div class="card">
+        <h3>4. HTML vs Plain Text Confusion <span class="badge b-high">High Risk</span></h3>
+        <p>Renderers and 17 <code>innerHTML</code> sinks accept plain <code>string</code>. Nothing stops unescaped user text or unversioned asset paths from entering HTML.</p>
+        <p><strong>Fix:</strong> Use branded types (<code>SafeHtml</code>, <code>PlainText</code>, <code>CardNo</code>, <code>VersionedUrl</code>, <code>DayIso</code>) across renderers.</p>
+      </div>
+
+      <div class="card">
+        <h3>5. Optional Card &amp; Content Fields <span class="badge b-med">Medium Risk</span></h3>
+        <p><code>Problem</code>, <code>Solution</code>, and <code>CardStats</code> have optional fields (<code>shortTitle</code>, <code>readerNote</code>, <code>statementHtml</code>, <code>figure</code>) checked only at build time.</p>
+        <p><strong>Fix:</strong> Type all core entities in <code>src/types/domain.d.ts</code> with <code>exactOptionalPropertyTypes: true</code>.</p>
+      </div>
+
+      <div class="card">
+        <h3>6. Exact Rational &amp; Verifier Tuples <span class="badge b-med">Medium Risk</span></h3>
+        <p><code>src/topic-problem-exact.mjs</code> uses raw <code>[bigint, bigint]</code> arrays for both bounded and unbounded fields. <code>src/topic-problems.mjs</code> dispatches string ops.</p>
+        <p><strong>Fix:</strong> Brand <code>BoundedRat</code> vs <code>UnboundedRat</code> and type the operation dispatch table.</p>
+      </div>
+
+      <div class="card">
+        <h3>7. Explainer Family Contracts <span class="badge b-med">Medium Risk</span></h3>
+        <p><code>src/explainers/runtime.js</code>, <code>kit.js</code>, and 16 family scripts share globals. Family <code>params</code> and <code>show</code> shapes live only in comments.</p>
+        <p><strong>Fix:</strong> Type <code>Kit</code>, <code>Explain</code>, and each family's <code>Params</code> and <code>ShowState</code> in <code>src/types/explainers.d.ts</code>.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- SECTION 3: STRATEGY OPTIONS -->
+  <section id="options">
+    <h2>3. Strategy Options Compared</h2>
+    <p class="sec-intro">Every option must obey <code>intent/decisions.md</code>: zero runtime dependencies, strict CSP, offline support, and fast gates.</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Option</th>
+            <th>How It Works</th>
+            <th>New Dev Deps</th>
+            <th>Impact on <code>site/</code></th>
+            <th>Verdict</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr class="rec">
+            <td><strong>A. JSDoc + <code>tsc --noEmit</code></strong><br><span class="badge b-ok">Recommended</span></td>
+            <td>Keep <code>.mjs</code> and <code>.js</code> files. Put domain types in <code>src/types/*.d.ts</code>. Run <code>tsc --noEmit</code> with <code>strict: true</code> and <code>checkJs: true</code>.</td>
+            <td>1 (<code>typescript</code>)</td>
+            <td>Zero byte change. Classic <code>site.js</code> and <code>file://</code> stay intact.</td>
+            <td>Best fit. Full strict checking, small PRs, zero build risk.</td>
+          </tr>
+          <tr>
+            <td><strong>B. Hybrid Native <code>.ts</code> (Node) + JSDoc (Client)</strong></td>
+            <td>Rename <code>src/build/</code> and <code>src/render/</code> to <code>.ts</code> (Node 22.18+ strips types natively). Keep <code>src/client/</code> as checked JS.</td>
+            <td>1 (<code>typescript</code>)</td>
+            <td>Zero byte change to <code>site/</code>. Renames many paths in docs and tests.</td>
+            <td>Good optional Phase 6 after Option A proves all types.</td>
+          </tr>
+          <tr>
+            <td><strong>C. Full <code>.ts</code> + Client Bundler</strong></td>
+            <td>Convert all files to <code>.ts</code> and bundle <code>src/client/</code> with <code>esbuild</code> or <code>tsc</code> emit.</td>
+            <td>2+ (<code>typescript</code> + bundler)</td>
+            <td>Rewrites <code>site.js</code> output. High diff churn and ES5/CSP risk.</td>
+            <td>Not recommended now. Too invasive for existing gates.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- SECTION 4: TARGET ARCHITECTURE -->
+  <section id="target">
+    <h2>4. Target Type-Safe Architecture (Option A)</h2>
+    <p class="sec-intro">One shared type layer checks four isolated TypeScript projects with zero transpilation and zero runtime cost.</p>
+    <div class="diagram-card">
+      <svg viewBox="0 0 980 330" role="img" aria-label="Target type-safe architecture using tsconfig project references and src/types">
+        <defs>
+          <marker id="arrOk" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M1 1 L9 5 L1 9 z" fill="var(--ok)"/>
+          </marker>
+          <marker id="arrInfo" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M1 1 L9 5 L1 9 z" fill="var(--info)"/>
+          </marker>
+        </defs>
+
+        <!-- Top: Shared Type Contracts -->
+        <rect x="24" y="16" width="932" height="84" rx="12" fill="var(--info-soft)" stroke="var(--info)" stroke-width="1.5"/>
+        <text x="490" y="40" text-anchor="middle" fill="var(--info)" font-size="14" font-weight="700">Shared Type Contracts (src/types/*.d.ts) — Zero Runtime Cost</text>
+
+        <rect x="42" y="52" width="166" height="36" rx="7" fill="var(--bg-card)" stroke="var(--info)"/>
+        <text x="125" y="74" text-anchor="middle" fill="var(--text)" font-size="11" font-weight="600">brands.d.ts (SafeHtml)</text>
+
+        <rect x="222" y="52" width="166" height="36" rx="7" fill="var(--bg-card)" stroke="var(--info)"/>
+        <text x="305" y="74" text-anchor="middle" fill="var(--text)" font-size="11" font-weight="600">domain.d.ts (Cards)</text>
+
+        <rect x="402" y="52" width="176" height="36" rx="7" fill="var(--bg-card)" stroke="var(--info)"/>
+        <text x="490" y="74" text-anchor="middle" fill="var(--text)" font-size="11" font-weight="600">hooks.d.ts (data-* map)</text>
+
+        <rect x="592" y="52" width="166" height="36" rx="7" fill="var(--bg-card)" stroke="var(--info)"/>
+        <text x="675" y="74" text-anchor="middle" fill="var(--text)" font-size="11" font-weight="600">storage.d.ts (17 keys)</text>
+
+        <rect x="772" y="52" width="166" height="36" rx="7" fill="var(--bg-card)" stroke="var(--info)"/>
+        <text x="855" y="74" text-anchor="middle" fill="var(--text)" font-size="11" font-weight="600">worker.d.ts (Messages)</text>
+
+        <!-- Middle: 4 tsconfig targets -->
+        <rect x="24" y="138" width="218" height="86" rx="10" fill="var(--bg-card)" stroke="var(--border)" stroke-width="1.5"/>
+        <text x="133" y="162" text-anchor="middle" fill="var(--text)" font-size="13" font-weight="700">tsconfig.build.json</text>
+        <text x="133" y="182" text-anchor="middle" fill="var(--text-muted)" font-size="11">Node ESM (ES2024)</text>
+        <text x="133" y="200" text-anchor="middle" fill="var(--text-muted)" font-size="10">build, render, validate, scripts</text>
+
+        <rect x="262" y="138" width="218" height="86" rx="10" fill="var(--bg-card)" stroke="var(--border)" stroke-width="1.5"/>
+        <text x="371" y="162" text-anchor="middle" fill="var(--text)" font-size="13" font-weight="700">tsconfig.client.json</text>
+        <text x="371" y="182" text-anchor="middle" fill="var(--text-muted)" font-size="11">DOM + Classic Script</text>
+        <text x="371" y="200" text-anchor="middle" fill="var(--text-muted)" font-size="10">src/client/* + src/bg3d/*</text>
+
+        <rect x="500" y="138" width="218" height="86" rx="10" fill="var(--bg-card)" stroke="var(--border)" stroke-width="1.5"/>
+        <text x="609" y="162" text-anchor="middle" fill="var(--text)" font-size="13" font-weight="700">tsconfig.worker.json</text>
+        <text x="609" y="182" text-anchor="middle" fill="var(--text-muted)" font-size="11">WebWorker Lib</text>
+        <text x="609" y="200" text-anchor="middle" fill="var(--text-muted)" font-size="10">src/worker.js + CORE/PACKS</text>
+
+        <rect x="738" y="138" width="218" height="86" rx="10" fill="var(--bg-card)" stroke="var(--border)" stroke-width="1.5"/>
+        <text x="847" y="162" text-anchor="middle" fill="var(--text)" font-size="13" font-weight="700">tsconfig.explainers.json</text>
+        <text x="847" y="182" text-anchor="middle" fill="var(--text-muted)" font-size="11">DOM + Kit / Explain</text>
+        <text x="847" y="200" text-anchor="middle" fill="var(--text-muted)" font-size="10">src/explainers/**/*.js</text>
+
+        <!-- Arrows from Contracts to tsconfigs -->
+        <line x1="133" y1="100" x2="133" y2="135" stroke="var(--info)" stroke-width="1.8" marker-end="url(#arrInfo)"/>
+        <line x1="371" y1="100" x2="371" y2="135" stroke="var(--info)" stroke-width="1.8" marker-end="url(#arrInfo)"/>
+        <line x1="609" y1="100" x2="609" y2="135" stroke="var(--info)" stroke-width="1.8" marker-end="url(#arrInfo)"/>
+        <line x1="847" y1="100" x2="847" y2="135" stroke="var(--info)" stroke-width="1.8" marker-end="url(#arrInfo)"/>
+
+        <!-- Bottom: Gate Bar -->
+        <rect x="24" y="256" width="932" height="58" rx="12" fill="var(--ok-soft)" stroke="var(--ok)" stroke-width="1.5"/>
+        <text x="490" y="280" text-anchor="middle" fill="var(--ok)" font-size="14" font-weight="700">npm run check: build → typecheck (tsc -b --noEmit) → lint → test → check-generated</text>
+        <text x="490" y="299" text-anchor="middle" fill="var(--text)" font-size="11">Strict flags: strict · noUncheckedIndexedAccess · exactOptionalPropertyTypes · noImplicitReturns</text>
+
+        <line x1="133" y1="224" x2="133" y2="253" stroke="var(--ok)" stroke-width="1.8" marker-end="url(#arrOk)"/>
+        <line x1="371" y1="224" x2="371" y2="253" stroke="var(--ok)" stroke-width="1.8" marker-end="url(#arrOk)"/>
+        <line x1="609" y1="224" x2="609" y2="253" stroke="var(--ok)" stroke-width="1.8" marker-end="url(#arrOk)"/>
+        <line x1="847" y1="224" x2="847" y2="253" stroke="var(--ok)" stroke-width="1.8" marker-end="url(#arrOk)"/>
+      </svg>
+      <p class="diagram-caption">Each environment gets its own strict <code>tsconfig</code> so Node, DOM, Service Worker, and Explainer globals never leak across boundaries.</p>
+    </div>
+  </section>
+
+  <!-- SECTION 5: ROADMAP -->
+  <section id="roadmap">
+    <h2>5. Six-Phase Refactoring Roadmap</h2>
+    <p class="sec-intro">Each phase ships as one small pull request that passes <code>npm run gates</code> before the next phase starts.</p>
+
+    <div class="diagram-card" style="margin-bottom: 16px;">
+      <svg viewBox="0 0 980 165" role="img" aria-label="Six phase refactoring timeline">
+        <defs>
+          <marker id="arrStep" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M1 1 L9 5 L1 9 z" fill="var(--accent)"/>
+          </marker>
+        </defs>
+        <!-- Boxes -->
+        <g font-family="var(--font-sans)">
+          <rect x="14" y="24" width="122" height="92" rx="10" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.5"/>
+          <text x="75" y="48" text-anchor="middle" fill="var(--accent)" font-size="12" font-weight="800">PHASE 0</text>
+          <text x="75" y="68" text-anchor="middle" fill="var(--text)" font-size="11" font-weight="600">Tooling &amp; Gate</text>
+          <text x="75" y="88" text-anchor="middle" fill="var(--text-muted)" font-size="10">Owner sign-off</text>
+          <text x="75" y="103" text-anchor="middle" fill="var(--text-muted)" font-size="10">tsconfig + npm</text>
+
+          <rect x="154" y="24" width="122" height="92" rx="10" fill="var(--bg-card)" stroke="var(--border)" stroke-width="1.5"/>
+          <text x="215" y="48" text-anchor="middle" fill="var(--info)" font-size="12" font-weight="800">PHASE 1</text>
+          <text x="215" y="68" text-anchor="middle" fill="var(--text)" font-size="11" font-weight="600">Core &amp; Brands</text>
+          <text x="215" y="88" text-anchor="middle" fill="var(--text-muted)" font-size="10">src/types/</text>
+          <text x="215" y="103" text-anchor="middle" fill="var(--text-muted)" font-size="10">build + validate</text>
+
+          <rect x="294" y="24" width="122" height="92" rx="10" fill="var(--bg-card)" stroke="var(--border)" stroke-width="1.5"/>
+          <text x="355" y="48" text-anchor="middle" fill="var(--info)" font-size="12" font-weight="800">PHASE 2</text>
+          <text x="355" y="68" text-anchor="middle" fill="var(--text)" font-size="11" font-weight="600">Renderers</text>
+          <text x="355" y="88" text-anchor="middle" fill="var(--text-muted)" font-size="10">20 render files</text>
+          <text x="355" y="103" text-anchor="middle" fill="var(--text-muted)" font-size="10">data-* contract</text>
+
+          <rect x="434" y="24" width="122" height="92" rx="10" fill="var(--bg-card)" stroke="var(--border)" stroke-width="1.5"/>
+          <text x="495" y="48" text-anchor="middle" fill="var(--risk)" font-size="12" font-weight="800">PHASE 3</text>
+          <text x="495" y="68" text-anchor="middle" fill="var(--text)" font-size="11" font-weight="600">Client &amp; Storage</text>
+          <text x="495" y="88" text-anchor="middle" fill="var(--text-muted)" font-size="10">24 client files</text>
+          <text x="495" y="103" text-anchor="middle" fill="var(--text-muted)" font-size="10">17 keys + DOM</text>
+
+          <rect x="574" y="24" width="122" height="92" rx="10" fill="var(--bg-card)" stroke="var(--border)" stroke-width="1.5"/>
+          <text x="635" y="48" text-anchor="middle" fill="var(--warn)" font-size="12" font-weight="800">PHASE 4</text>
+          <text x="635" y="68" text-anchor="middle" fill="var(--text)" font-size="11" font-weight="600">SW &amp; Explainers</text>
+          <text x="635" y="88" text-anchor="middle" fill="var(--text-muted)" font-size="10">worker.js union</text>
+          <text x="635" y="103" text-anchor="middle" fill="var(--text-muted)" font-size="10">16 families</text>
+
+          <rect x="714" y="24" width="122" height="92" rx="10" fill="var(--bg-card)" stroke="var(--border)" stroke-width="1.5"/>
+          <text x="775" y="48" text-anchor="middle" fill="var(--warn)" font-size="12" font-weight="800">PHASE 5</text>
+          <text x="775" y="68" text-anchor="middle" fill="var(--text)" font-size="11" font-weight="600">Math &amp; Cards</text>
+          <text x="775" y="88" text-anchor="middle" fill="var(--text-muted)" font-size="10">Exact rationals</text>
+          <text x="775" y="103" text-anchor="middle" fill="var(--text-muted)" font-size="10">card-new + 138</text>
+
+          <rect x="854" y="24" width="112" height="92" rx="10" fill="var(--ok-soft)" stroke="var(--ok)" stroke-width="1.5"/>
+          <text x="910" y="48" text-anchor="middle" fill="var(--ok)" font-size="12" font-weight="800">PHASE 6</text>
+          <text x="910" y="68" text-anchor="middle" fill="var(--text)" font-size="11" font-weight="600">Scripts &amp; Lock</text>
+          <text x="910" y="88" text-anchor="middle" fill="var(--text-muted)" font-size="10">25 scripts</text>
+          <text x="910" y="103" text-anchor="middle" fill="var(--text-muted)" font-size="10">Optional .ts</text>
+        </g>
+
+        <!-- Connectors -->
+        <line x1="136" y1="70" x2="152" y2="70" stroke="var(--accent)" stroke-width="2" marker-end="url(#arrStep)"/>
+        <line x1="276" y1="70" x2="292" y2="70" stroke="var(--accent)" stroke-width="2" marker-end="url(#arrStep)"/>
+        <line x1="416" y1="70" x2="432" y2="70" stroke="var(--accent)" stroke-width="2" marker-end="url(#arrStep)"/>
+        <line x1="556" y1="70" x2="572" y2="70" stroke="var(--accent)" stroke-width="2" marker-end="url(#arrStep)"/>
+        <line x1="696" y1="70" x2="712" y2="70" stroke="var(--accent)" stroke-width="2" marker-end="url(#arrStep)"/>
+        <line x1="836" y1="70" x2="852" y2="70" stroke="var(--accent)" stroke-width="2" marker-end="url(#arrStep)"/>
+
+        <text x="490" y="146" text-anchor="middle" fill="var(--text-muted)" font-size="11">Every arrow = 1 PR · passes npm run gates (check + smoke + smoke:offline + contrast + verify-missing-pieces)</text>
+      </svg>
+    </div>
+
+    <div class="phase-list">
+      <details class="phase" open>
+        <summary>
+          <span>Phase 0 — Tooling, Strict Configs, and Gate</span>
+          <span class="phase-meta">~0 runtime edits · 1 PR</span>
+        </summary>
+        <div class="phase-body">
+          <ol>
+            <li>Record the owner decision for pinned <code>typescript</code> in <code>intent/decisions.md</code>.</li>
+            <li>Add <code>tsconfig.base.json</code> with <code>strict</code>, <code>noUncheckedIndexedAccess</code>, <code>exactOptionalPropertyTypes</code>, and <code>noEmit</code>.</li>
+            <li>Add <code>npm run typecheck</code> to <code>package.json</code> and call it inside <code>npm run check</code>.</li>
+          </ol>
+        </div>
+      </details>
+
+      <details class="phase">
+        <summary>
+          <span>Phase 1 — Domain Models, Branded Types, and Build Core</span>
+          <span class="phase-meta">~11 files · 1,000 lines</span>
+        </summary>
+        <div class="phase-body">
+          <ol>
+            <li>Create <code>src/types/brands.d.ts</code> for <code>SafeHtml</code>, <code>PlainText</code>, <code>CardNo</code>, <code>DayIso</code>, and <code>VersionedUrl</code>.</li>
+            <li>Create <code>src/types/domain.d.ts</code> for <code>Problem</code>, <code>CardStats</code>, <code>ChoiceSet</code>, <code>Solution</code>, and <code>CardVersion</code>.</li>
+            <li>Type <code>build.mjs</code>, <code>src/build/*</code>, <code>src/validate*.mjs</code>, <code>src/cards.mjs</code>, <code>src/choices.mjs</code>, and <code>src/versions.mjs</code>.</li>
+          </ol>
+        </div>
+      </details>
+
+      <details class="phase">
+        <summary>
+          <span>Phase 2 — Renderers and Typed <code>data-*</code> Hook Contract</span>
+          <span class="phase-meta">20 files · 2,380 lines</span>
+        </summary>
+        <div class="phase-body">
+          <ol>
+            <li>Create <code>src/types/hooks.d.ts</code> listing all 199 shared <code>data-*</code> attributes and their value formats.</li>
+            <li>Type all 20 renderers in <code>src/render/</code> so <code>layout()</code> and card helpers accept only <code>SafeHtml</code> and narrowed optional fields.</li>
+            <li>Add a test that fails when <code>src/client/</code> queries an undeclared <code>data-*</code> hook.</li>
+          </ol>
+        </div>
+      </details>
+
+      <details class="phase">
+        <summary>
+          <span>Phase 3 — Client Bundle, Null-Safe DOM, and Storage Schemas</span>
+          <span class="phase-meta">24 files · 2,837 lines</span>
+        </summary>
+        <div class="phase-body">
+          <ol>
+            <li>Create <code>src/types/client-env.d.ts</code> for injected <code>pageData</code> and shared client functions.</li>
+            <li>Create <code>src/types/storage.d.ts</code> mapping all 17 <code>missing-pieces:*</code> keys to exact JSON shapes.</li>
+            <li>Add tiny <code>qsRequired</code> / <code>qsOptional</code> helpers so all 206 <code>querySelector</code> calls narrow safely without changing runtime behavior.</li>
+            <li>Type <code>src/client/progress.js</code>, <code>play.js</code>, <code>encounter.js</code>, <code>collection.js</code>, games, and <code>src/bg3d/runtime.js</code>.</li>
+          </ol>
+        </div>
+      </details>
+
+      <details class="phase">
+        <summary>
+          <span>Phase 4 — Service Worker Protocol, Explainers, and Practice Clients</span>
+          <span class="phase-meta">22 files · 2,222 lines</span>
+        </summary>
+        <div class="phase-body">
+          <ol>
+            <li>Define discriminated unions for <code>WorkerRequest</code> and <code>WorkerResponse</code> in <code>src/types/worker.d.ts</code>.</li>
+            <li>Type <code>src/worker.js</code>, <code>src/client/decks.js</code>, and <code>src/client/reload.js</code> against that shared union.</li>
+            <li>Type <code>src/explainers/kit.js</code>, <code>runtime.js</code>, all 16 family scripts, and the practice clients.</li>
+          </ol>
+        </div>
+      </details>
+
+      <details class="phase">
+        <summary>
+          <span>Phase 5 — Math Kernel Brands and Card Files</span>
+          <span class="phase-meta">138 card files + math kernel</span>
+        </summary>
+        <div class="phase-body">
+          <ol>
+            <li>Brand <code>BoundedRat</code> vs <code>UnboundedRat</code> in <code>src/topic-problem-exact.mjs</code> so callers never mix fields.</li>
+            <li>Type the dispatch table in <code>src/topic-problems.mjs</code> and the problem JSON schema.</li>
+            <li>Add the <code>@type {CardFile}</code> annotation to <code>scripts/card-new.mjs</code> and the 138 files in <code>src/cards/</code>.</li>
+          </ol>
+        </div>
+      </details>
+
+      <details class="phase">
+        <summary>
+          <span>Phase 6 — Build Scripts and Optional Native <code>.ts</code> Review</span>
+          <span class="phase-meta">25 scripts · 2,335 lines</span>
+        </summary>
+        <div class="phase-body">
+          <ol>
+            <li>Type <code>scripts/*.mjs</code> (<code>gates.mjs</code>, <code>contrast-check.mjs</code>, <code>check-generated.mjs</code>, <code>card-new.mjs</code>).</li>
+            <li>Review with the owner whether to stay on zero-transpile JSDoc or migrate Node build files to native <code>.ts</code>.</li>
+          </ol>
+        </div>
+      </details>
+    </div>
+  </section>
+
+  <!-- SECTION 6: OWNER DECISIONS -->
+  <section id="decisions">
+    <h2>6. Decisions Needed Before Phase 0</h2>
+    <div class="decision-box">
+      <h3>Approve these three items before we start coding</h3>
+      <ol>
+        <li><strong>Add <code>typescript</code> as a pinned devDependency:</strong> <code>intent/decisions.md</code> currently allows only lint tools in <code>devDependencies</code>. TypeScript adds zero runtime code and runs only during <code>npm run check</code>.</li>
+        <li><strong>Confirm Option A (JSDoc + <code>tsc --noEmit</code>) vs Option B (native <code>.ts</code> for Node):</strong> Option A keeps every file path and built byte identical while giving full strict checking.</li>
+        <li><strong>Confirm scope for the 573 <code>src/topic-problem-*.mjs</code> verifiers:</strong> Start with the shared kernel (<code>src/topic-problem-exact.mjs</code> and <code>src/topic-problems.mjs</code>) in Phase 5, and opt individual verifiers in only when touched.</li>
+      </ol>
+    </div>
+  </section>
+</div>
+
+<script>
+  (function () {
+    var btn = document.getElementById("modeBtn");
+    var root = document.documentElement;
+    btn.addEventListener("click", function () {
+      var dark = root.getAttribute("data-mode") === "dark" ||
+        (!root.getAttribute("data-mode") && window.matchMedia("(prefers-color-scheme: dark)").matches);
+      root.setAttribute("data-mode", dark ? "light" : "dark");
+    });
+  })();
+</script>
+</body>
+</html>
